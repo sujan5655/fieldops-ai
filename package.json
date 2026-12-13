@@ -1,0 +1,17 @@
+{
+  "name": "fieldops-ai",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "dev:api": "pnpm --filter @fieldops/api dev",
+    "dev:web": "pnpm --filter @fieldops/web dev"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "packageManager": "pnpm@10.33.0",
+  "dependencies": {
+    "dotenv": "^18.0.10"
+  }
+}
