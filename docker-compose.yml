@@ -5,10 +5,10 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: fieldops
-      POSTGRES_PASSWORD: fieldops_dev_password
+      POSTGRES_PASSWORD: "sujan@2026"
       POSTGRES_DB: fieldops_db
     ports:
-      - "5432:5432"
+      - "5440:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:

@@ -1,6 +1,7 @@
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
+import healthRoutes from "./routes/health.routes";
 
 const app = express();
 
@@ -20,5 +21,6 @@ app.get("/api/health", (req, res) => {
     message: "FieldOps AI API is running!",
   });
 });
+app.use("/api/run", healthRoutes);
 
 export default app;
