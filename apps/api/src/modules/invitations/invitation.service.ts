@@ -124,8 +124,8 @@ export class InvitationService {
 
     // 8. Development only: log invitation link.
     const invitationUrl =
-      `${process.env.API_URL || "http://localhost:5000"}` +
-      `/api/invitations/accept?token=${token}`;
+      `${process.env.CLIENT_URL?.split(",")[0] || "http://localhost:3000"}` +
+      `/invite?token=${token}`;
 
     console.log("\n--- ORGANIZATION INVITATION (DEVELOPMENT) ---");
     console.log(`To: ${input.email}`);
@@ -134,7 +134,7 @@ export class InvitationService {
     console.log(`Invitation link: ${invitationUrl}`);
     console.log("---------------------------------------------\n");
 
-    return invitation;
+    return { ...invitation, ...(process.env.NODE_ENV === "production" ? {} : { devInviteUrl: invitationUrl }) };
   }
 
   async acceptInvitation(userId: string, token: string) {
@@ -460,8 +460,8 @@ export class InvitationService {
 
     // 7. Generate development invitation link.
     const invitationUrl =
-      `${process.env.API_URL || "http://localhost:5000"}` +
-      `/api/invitations/accept?token=${token}`;
+      `${process.env.CLIENT_URL?.split(",")[0] || "http://localhost:3000"}` +
+      `/invite?token=${token}`;
 
     console.log("\n--- RESENT ORGANIZATION INVITATION (DEVELOPMENT) ---");
     console.log(`To: ${invitation.email}`);
@@ -476,6 +476,7 @@ export class InvitationService {
       role: invitation.role,
       status: "PENDING",
       expiresAt,
+      ...(process.env.NODE_ENV === "production" ? {} : { devInviteUrl: invitationUrl }),
     };
   }
 }

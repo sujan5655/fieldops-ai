@@ -1,11 +1,17 @@
 {
   "name": "fieldops-ai",
   "version": "1.0.0",
-  "description": "",
+  "description": "AI-powered field service management platform",
   "main": "index.js",
   "scripts": {
+    "dev": "pnpm -r --parallel dev",
     "dev:api": "pnpm --filter @fieldops/api dev",
-    "dev:web": "pnpm --filter @fieldops/web dev"
+    "dev:web": "pnpm --filter @fieldops/web dev",
+    "build": "pnpm -r build",
+    "db:migrate": "pnpm --filter @fieldops/api db:migrate",
+    "db:deploy": "pnpm --filter @fieldops/api db:deploy",
+    "db:seed": "pnpm --filter @fieldops/api db:seed",
+    "typecheck": "pnpm --filter @fieldops/api typecheck && pnpm --filter @fieldops/web exec tsc --noEmit"
   },
   "keywords": [],
   "author": "",

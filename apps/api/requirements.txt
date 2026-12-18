@@ -1,2 +1,0 @@
-pnpm add argon2 jsonwebtoken cookie-parser
-pnpm add -D @types/jsonwebtoken @types/cookie-parser

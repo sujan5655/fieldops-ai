@@ -23,7 +23,7 @@ export class InvitationController {
       });
     }
 
-    const { organizationId } = req.params;
+    const { organizationId } = req.params as Record<string, string>;
 
     if (!organizationId) {
       return res.status(400).json({
@@ -184,7 +184,7 @@ export class InvitationController {
       });
     }
 
-    const { organizationId } = req.params;
+    const { organizationId } = req.params as Record<string, string>;
 
     try {
       const invitations = await invitationService.getOrganizationInvitations(
@@ -231,7 +231,7 @@ export class InvitationController {
       });
     }
 
-    const { organizationId, invitationId } = req.params;
+    const { organizationId, invitationId } = req.params as Record<string, string>;
 
     try {
       const result = await invitationService.revokeInvitation(
@@ -298,7 +298,7 @@ export class InvitationController {
       });
     }
 
-    const { organizationId, invitationId } = req.params;
+    const { organizationId, invitationId } = req.params as Record<string, string>;
 
     try {
       const invitation = await invitationService.resendInvitation(

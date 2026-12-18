@@ -12,7 +12,7 @@ export class MemberController {
       });
     }
 
-    const { organizationId } = req.params;
+    const { organizationId } = req.params as Record<string, string>;
 
     try {
       const members = await memberService.getOrganizationMembers(
@@ -69,7 +69,7 @@ export class MemberController {
       });
     }
 
-    const { organizationId, memberId } = req.params;
+    const { organizationId, memberId } = req.params as Record<string, string>;
 
     try {
       const member = await memberService.updateMemberRole(

@@ -36,13 +36,15 @@ export async function createEmailVerificationToken(
 
   // Development only: replace this with an email provider later.
   const verificationUrl =
-    `${process.env.API_URL || "http://localhost:5000"}` +
-    `/api/email-verification/verify?token=${token}`;
+    `${process.env.CLIENT_URL?.split(",")[0] || "http://localhost:3000"}` +
+    `/verify-email?token=${token}`;
 
   console.log("\n--- EMAIL VERIFICATION (DEVELOPMENT) ---");
   console.log(`To: ${email}`);
   console.log(`Verification link: ${verificationUrl}`);
   console.log("----------------------------------------\n");
+
+  return verificationUrl;
 }
 
 export async function verifyEmailToken(token: string) {

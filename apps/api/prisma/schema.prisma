@@ -1,11 +1,17 @@
 generator client {
-  provider = "prisma-client-js"
+  provider   = "prisma-client-js"
+  // Rust-free client: uses the pg driver adapter, no native engine binary.
+  engineType = "client"
 }
 
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
+
+// ─────────────────────────────────────────────────────────────
+// Identity, organizations & access
+// ─────────────────────────────────────────────────────────────
 
 enum MembershipRole {
   OWNER
@@ -20,10 +26,12 @@ model User {
   firstName String
   lastName  String
   email     String @unique
+  phone     String?
 
   passwordHash    String?
   emailVerifiedAt DateTime?
   isActive        Boolean   @default(true)
+  isSuperAdmin    Boolean   @default(false)
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -31,20 +39,51 @@ model User {
   refreshTokens      RefreshToken[]
   verificationTokens EmailVerificationToken[]
   sentInvitations    OrganizationInvitation[]
+  workOrderNotes     WorkOrderNote[]
+  photos             WorkOrderPhoto[]
+  activities         ActivityLog[]
+  communications     CustomerCommunication[]
+  inventoryTx        InventoryTransaction[]
 
   @@map("users")
 }
 
 model Organization {
-  id        String   @id @default(uuid()) @db.Uuid
-  name      String
-  slug      String   @unique
-  isActive  Boolean  @default(true)
+  id       String  @id @default(uuid()) @db.Uuid
+  name     String
+  slug     String  @unique
+  isActive Boolean @default(true)
+
+  email    String?
+  phone    String?
+  address  String?
+  city     String?
+  currency String  @default("NPR")
+  taxRate  Decimal @default(13) @db.Decimal(5, 2)
+  timezone String  @default("Asia/Kathmandu")
+  plan     String  @default("growth")
+
+  // Per-tenant document number sequences
+  requestSeq   Int @default(0)
+  workOrderSeq Int @default(0)
+  quoteSeq     Int @default(0)
+  invoiceSeq   Int @default(0)
+  paymentSeq   Int @default(0)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  members     Membership[]
-  invitations OrganizationInvitation[]
+  members         Membership[]
+  invitations     OrganizationInvitation[]
+  customers       Customer[]
+  serviceRequests ServiceRequest[]
+  workOrders      WorkOrder[]
+  inventoryItems  InventoryItem[]
+  inventoryTx     InventoryTransaction[]
+  quotations      Quotation[]
+  invoices        Invoice[]
+  payments        Payment[]
+  activities      ActivityLog[]
 
   @@map("organizations")
 }
@@ -57,8 +96,11 @@ model Membership {
   isActive       Boolean        @default(true)
   joinedAt       DateTime       @default(now())
 
-  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  technicianProfile TechnicianProfile?
+  assignedWorkOrders WorkOrder[]       @relation("AssignedTechnician")
+  timeEntries       TimeEntry[]
 
   @@unique([userId, organizationId])
   @@index([organizationId])
@@ -125,4 +167,535 @@ model OrganizationInvitation {
   @@index([organizationId, status])
   @@index([email])
   @@map("organization_invitations")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Field service domain
+// ─────────────────────────────────────────────────────────────
+
+enum ServiceCategory {
+  HVAC
+  ELECTRICAL
+  PLUMBING
+  APPLIANCE
+  EQUIPMENT
+  GENERAL
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum CustomerType {
+  RESIDENTIAL
+  COMMERCIAL
+}
+
+enum CommChannel {
+  CALL
+  EMAIL
+  SMS
+  WHATSAPP
+  VISIT
+  NOTE
+}
+
+model Customer {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  type           CustomerType @default(RESIDENTIAL)
+  name           String
+  companyName    String?
+  email          String?
+  phone          String
+  address        String
+  city           String       @default("Kathmandu")
+  latitude       Float?
+  longitude      Float?
+  notes          String?
+  tags           String[]     @default([])
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization    Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  serviceRequests ServiceRequest[]
+  workOrders      WorkOrder[]
+  quotations      Quotation[]
+  invoices        Invoice[]
+  communications  CustomerCommunication[]
+
+  @@index([organizationId])
+  @@index([organizationId, phone])
+  @@map("customers")
+}
+
+model CustomerCommunication {
+  id         String      @id @default(uuid()) @db.Uuid
+  customerId String      @db.Uuid
+  channel    CommChannel
+  summary    String
+  authorId   String?     @db.Uuid
+  createdAt  DateTime    @default(now())
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  author   User?    @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([customerId])
+  @@map("customer_communications")
+}
+
+enum ServiceRequestStatus {
+  NEW
+  REVIEWED
+  CONVERTED
+  REJECTED
+}
+
+enum RequestSource {
+  PORTAL
+  PHONE
+  WHATSAPP
+  EMAIL
+  WALK_IN
+}
+
+model ServiceRequest {
+  id             String               @id @default(uuid()) @db.Uuid
+  organizationId String               @db.Uuid
+  number         String
+  trackingCode   String               @unique
+  customerId     String?              @db.Uuid
+  contactName    String
+  contactPhone   String
+  contactEmail   String?
+  address        String
+  title          String
+  description    String
+  category       ServiceCategory?
+  priority       Priority             @default(MEDIUM)
+  source         RequestSource        @default(PORTAL)
+  status         ServiceRequestStatus @default(NEW)
+  attachments    String[]             @default([])
+  preferredDate  DateTime?
+  aiAnalysis     Json?
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer     Customer?    @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  workOrder    WorkOrder?
+
+  @@unique([organizationId, number])
+  @@index([organizationId, status])
+  @@map("service_requests")
+}
+
+enum WorkOrderStatus {
+  PENDING
+  SCHEDULED
+  DISPATCHED
+  IN_PROGRESS
+  ON_HOLD
+  COMPLETED
+  APPROVED
+  CANCELLED
+}
+
+model WorkOrder {
+  id               String          @id @default(uuid()) @db.Uuid
+  organizationId   String          @db.Uuid
+  number           String
+  customerId       String          @db.Uuid
+  serviceRequestId String?         @unique @db.Uuid
+  technicianId     String?         @db.Uuid
+  title            String
+  description      String
+  category         ServiceCategory @default(GENERAL)
+  priority         Priority        @default(MEDIUM)
+  status           WorkOrderStatus @default(PENDING)
+  address          String
+  scheduledStart   DateTime?
+  scheduledEnd     DateTime?
+  estimatedHours   Decimal?        @db.Decimal(6, 2)
+  instructions     String?
+  aiSummary        String?
+  resolution       String?
+  startedAt        DateTime?
+  completedAt      DateTime?
+  approvedAt       DateTime?
+  approvedByName   String?
+  customerRating   Int?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer       Customer        @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  serviceRequest ServiceRequest? @relation(fields: [serviceRequestId], references: [id], onDelete: SetNull)
+  technician     Membership?     @relation("AssignedTechnician", fields: [technicianId], references: [id], onDelete: SetNull)
+  notes          WorkOrderNote[]
+  checklist      ChecklistItem[]
+  timeEntries    TimeEntry[]
+  photos         WorkOrderPhoto[]
+  materials      MaterialUsage[]
+  quotations     Quotation[]
+  invoices       Invoice[]
+
+  @@unique([organizationId, number])
+  @@index([organizationId, status])
+  @@index([organizationId, scheduledStart])
+  @@index([technicianId])
+  @@map("work_orders")
+}
+
+model WorkOrderNote {
+  id          String   @id @default(uuid()) @db.Uuid
+  workOrderId String   @db.Uuid
+  authorId    String?  @db.Uuid
+  body        String
+  isInternal  Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  workOrder WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  author    User?     @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([workOrderId])
+  @@map("work_order_notes")
+}
+
+model ChecklistItem {
+  id          String    @id @default(uuid()) @db.Uuid
+  workOrderId String    @db.Uuid
+  label       String
+  isDone      Boolean   @default(false)
+  doneAt      DateTime?
+  position    Int       @default(0)
+
+  workOrder WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+
+  @@index([workOrderId])
+  @@map("checklist_items")
+}
+
+model TimeEntry {
+  id           String    @id @default(uuid()) @db.Uuid
+  workOrderId  String    @db.Uuid
+  membershipId String    @db.Uuid
+  startedAt    DateTime
+  endedAt      DateTime?
+  minutes      Int?
+  note         String?
+
+  workOrder  WorkOrder  @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@index([workOrderId])
+  @@index([membershipId])
+  @@map("time_entries")
+}
+
+enum PhotoKind {
+  BEFORE
+  AFTER
+  OTHER
+}
+
+model WorkOrderPhoto {
+  id           String    @id @default(uuid()) @db.Uuid
+  workOrderId  String    @db.Uuid
+  url          String
+  kind         PhotoKind @default(OTHER)
+  caption      String?
+  uploadedById String?   @db.Uuid
+  createdAt    DateTime  @default(now())
+
+  workOrder  WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  uploadedBy User?     @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([workOrderId])
+  @@map("work_order_photos")
+}
+
+model MaterialUsage {
+  id              String   @id @default(uuid()) @db.Uuid
+  workOrderId     String   @db.Uuid
+  inventoryItemId String   @db.Uuid
+  quantity        Decimal  @db.Decimal(10, 2)
+  unitPrice       Decimal  @db.Decimal(12, 2)
+  createdAt       DateTime @default(now())
+
+  workOrder     WorkOrder     @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  inventoryItem InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
+
+  @@index([workOrderId])
+  @@map("material_usages")
+}
+
+enum TechnicianAvailability {
+  AVAILABLE
+  ON_JOB
+  OFF_DUTY
+  ON_LEAVE
+}
+
+model TechnicianProfile {
+  id            String                 @id @default(uuid()) @db.Uuid
+  membershipId  String                 @unique @db.Uuid
+  skills        ServiceCategory[]      @default([])
+  certifications String[]              @default([])
+  hourlyRate    Decimal                @default(800) @db.Decimal(10, 2)
+  availability  TechnicianAvailability @default(AVAILABLE)
+  baseLatitude  Float?
+  baseLongitude Float?
+  serviceArea   String?
+  color         String                 @default("#1E6B52")
+  updatedAt     DateTime               @updatedAt
+
+  membership Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@map("technician_profiles")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Inventory
+// ─────────────────────────────────────────────────────────────
+
+enum InventoryTxType {
+  PURCHASE
+  USAGE
+  ADJUSTMENT
+  RETURN
+}
+
+model InventoryItem {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  sku            String
+  name           String
+  category       String
+  unit           String   @default("pcs")
+  quantity       Decimal  @default(0) @db.Decimal(10, 2)
+  reorderLevel   Decimal  @default(5) @db.Decimal(10, 2)
+  costPrice      Decimal  @default(0) @db.Decimal(12, 2)
+  sellPrice      Decimal  @default(0) @db.Decimal(12, 2)
+  location       String?
+  supplier       String?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  transactions InventoryTransaction[]
+  usages       MaterialUsage[]
+
+  @@unique([organizationId, sku])
+  @@index([organizationId])
+  @@map("inventory_items")
+}
+
+model InventoryTransaction {
+  id             String          @id @default(uuid()) @db.Uuid
+  organizationId String          @db.Uuid
+  itemId         String          @db.Uuid
+  type           InventoryTxType
+  quantity       Decimal         @db.Decimal(10, 2)
+  balanceAfter   Decimal         @db.Decimal(10, 2)
+  reference      String?
+  note           String?
+  createdById    String?         @db.Uuid
+  createdAt      DateTime        @default(now())
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  item         InventoryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  createdBy    User?         @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([itemId])
+  @@map("inventory_transactions")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Billing
+// ─────────────────────────────────────────────────────────────
+
+enum LineKind {
+  LABOR
+  PART
+  SERVICE
+  OTHER
+}
+
+enum QuotationStatus {
+  DRAFT
+  SENT
+  APPROVED
+  REJECTED
+  EXPIRED
+  CONVERTED
+}
+
+model Quotation {
+  id             String          @id @default(uuid()) @db.Uuid
+  organizationId String          @db.Uuid
+  number         String
+  customerId     String          @db.Uuid
+  workOrderId    String?         @db.Uuid
+  status         QuotationStatus @default(DRAFT)
+  title          String
+  issueDate      DateTime        @default(now())
+  validUntil     DateTime
+  notes          String?
+  subtotal       Decimal         @db.Decimal(12, 2)
+  discount       Decimal         @default(0) @db.Decimal(12, 2)
+  taxRate        Decimal         @db.Decimal(5, 2)
+  taxAmount      Decimal         @db.Decimal(12, 2)
+  total          Decimal         @db.Decimal(12, 2)
+  aiGenerated    Boolean         @default(false)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer     Customer        @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  workOrder    WorkOrder?      @relation(fields: [workOrderId], references: [id], onDelete: SetNull)
+  items        QuotationItem[]
+  invoice      Invoice?
+
+  @@unique([organizationId, number])
+  @@index([organizationId, status])
+  @@map("quotations")
+}
+
+model QuotationItem {
+  id          String   @id @default(uuid()) @db.Uuid
+  quotationId String   @db.Uuid
+  kind        LineKind @default(SERVICE)
+  description String
+  quantity    Decimal  @db.Decimal(10, 2)
+  unitPrice   Decimal  @db.Decimal(12, 2)
+  total       Decimal  @db.Decimal(12, 2)
+  position    Int      @default(0)
+
+  quotation Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+
+  @@map("quotation_items")
+}
+
+enum InvoiceStatus {
+  DRAFT
+  ISSUED
+  PARTIALLY_PAID
+  PAID
+  OVERDUE
+  VOID
+}
+
+model Invoice {
+  id             String        @id @default(uuid()) @db.Uuid
+  organizationId String        @db.Uuid
+  number         String
+  publicToken    String        @unique
+  customerId     String        @db.Uuid
+  workOrderId    String?       @db.Uuid
+  quotationId    String?       @unique @db.Uuid
+  status         InvoiceStatus @default(DRAFT)
+  issueDate      DateTime      @default(now())
+  dueDate        DateTime
+  notes          String?
+  subtotal       Decimal       @db.Decimal(12, 2)
+  discount       Decimal       @default(0) @db.Decimal(12, 2)
+  taxRate        Decimal       @db.Decimal(5, 2)
+  taxAmount      Decimal       @db.Decimal(12, 2)
+  total          Decimal       @db.Decimal(12, 2)
+  amountPaid     Decimal       @default(0) @db.Decimal(12, 2)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer     Customer      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  workOrder    WorkOrder?    @relation(fields: [workOrderId], references: [id], onDelete: SetNull)
+  quotation    Quotation?    @relation(fields: [quotationId], references: [id], onDelete: SetNull)
+  items        InvoiceItem[]
+  payments     Payment[]
+
+  @@unique([organizationId, number])
+  @@index([organizationId, status])
+  @@map("invoices")
+}
+
+model InvoiceItem {
+  id          String   @id @default(uuid()) @db.Uuid
+  invoiceId   String   @db.Uuid
+  kind        LineKind @default(SERVICE)
+  description String
+  quantity    Decimal  @db.Decimal(10, 2)
+  unitPrice   Decimal  @db.Decimal(12, 2)
+  total       Decimal  @db.Decimal(12, 2)
+  position    Int      @default(0)
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@map("invoice_items")
+}
+
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+  KHALTI
+  ESEWA
+  STRIPE
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REFUNDED
+}
+
+model Payment {
+  id             String        @id @default(uuid()) @db.Uuid
+  organizationId String        @db.Uuid
+  invoiceId      String        @db.Uuid
+  receiptNumber  String?
+  amount         Decimal       @db.Decimal(12, 2)
+  method         PaymentMethod
+  status         PaymentStatus @default(PENDING)
+  reference      String?
+  gatewayRef     String?       @unique
+  gatewayPayload Json?
+  paidAt         DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invoice      Invoice      @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status])
+  @@index([invoiceId])
+  @@map("payments")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Audit trail
+// ─────────────────────────────────────────────────────────────
+
+model ActivityLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  actorId        String?  @db.Uuid
+  entityType     String
+  entityId       String   @db.Uuid
+  action         String
+  message        String
+  metadata       Json?
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actor        User?        @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([entityType, entityId])
+  @@map("activity_logs")
 }

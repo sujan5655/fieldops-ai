@@ -148,8 +148,9 @@ export class AuthService {
         },
       });
 
-      await createEmailVerificationToken(user.id, user.email);
-      return user;
+      const verificationUrl = await createEmailVerificationToken(user.id, user.email);
+      // Expose the link only in development, where no email provider is configured.
+      return process.env.NODE_ENV === "production" ? user : { ...user, devVerificationUrl: verificationUrl };
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -329,7 +330,9 @@ export class AuthService {
         firstName: true,
         lastName: true,
         email: true,
+        phone: true,
         isActive: true,
+        isSuperAdmin: true,
         createdAt: true,
         emailVerifiedAt: true,
         memberships: {
